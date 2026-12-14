@@ -3,5 +3,7 @@
 # Flask server work identically.
 opencv-python-headless>=4.9
 numpy>=1.24
-simpleaudio>=1.0
 flask>=2.0
+# simpleaudio (built-in tone mode) is deliberately NOT installed here: it needs
+# a system audio stack (ALSA) that headless boxes and CI lack, and the engine
+# degrades gracefully to "tone disabled" when it is absent.
