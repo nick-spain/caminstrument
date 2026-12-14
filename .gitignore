@@ -35,3 +35,6 @@ api_key*
 # --- CI / runtime ---
 server.log
 *.log
+
+# --- Local dev helpers ---
+site/serve_dist.py

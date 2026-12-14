@@ -1,17 +1,82 @@
 ---
-// Caminstrument — web demo. The whole page is the instrument.
-import App from '../layouts/App.astro';
-import CameraDemo from '../components/CameraDemo.astro';
+// Caminstrument — the whole page is the instrument.
+//
+// This renders the camstrument_v2 app: v2's exact markup + css + js (served
+// from /), which gives us v2's side menu, sound and effects. The JS module
+// entry is js/main.js; its relative imports (./settings.js, ./audio.js, ...)
+// resolve against its own URL, so they work under any base path.
+import Instrument from '../layouts/Instrument.astro';
+// Normalize base to end with a single "/" so `${base}js/main.js` is valid for
+// both a subpath base ("/caminstrument") and root ("/").
+const base = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
 ---
-<App
+<Instrument
   title="Caminstrument — play your webcam"
   description="A webcam instrument: motion in front of the camera plays notes and paints light. Runs entirely in your browser."
 >
-  <CameraDemo />
-  <script>
-    // Expose a tiny console handle for debugging the running instrument.
+  <video
+    id="video"
+    autoplay
+    muted
+    playsinline
+    style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;filter:brightness(0.5)"
+  ></video>
+  <canvas id="stage"></canvas>
+  <input type="file" id="file-input" accept="video/*" style="display:none" />
+  <div id="hud" hidden></div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <nav id="toolbar" aria-label="Transport">
+    <button id="btn-settings" type="button" aria-pressed="false" title="Settings [S]">Settings</button>
+    <button id="btn-record" type="button" title="Record [R]">Record</button>
+    <button id="btn-mute" type="button" aria-pressed="false" title="Mute [M]">Mute</button>
+    <button id="btn-fullscreen" type="button" title="Fullscreen [F]">Fullscreen</button>
+  </nav>
+
+  <aside id="panel" aria-label="Synth settings">
+    <header>
+      <h2>Settings</h2>
+      <div>
+        <button id="btn-reset" type="button" title="Reset to preset defaults">Reset</button>
+        <button id="btn-close-panel" type="button" aria-label="Close settings" title="Close [Esc]">✕</button>
+      </div>
+    </header>
+    <div id="panel-body"></div>
+    <footer class="panel-keys">
+      <div><kbd>S</kbd> Settings</div>
+      <div><kbd>R</kbd> Record</div>
+      <div><kbd>M</kbd> Mute</div>
+      <div><kbd>F</kbd> Fullscreen</div>
+      <div><kbd>Esc</kbd> Close</div>
+    </footer>
+  </aside>
+
+  <section id="start">
+    <div class="card">
+      <h1>Cam<span>strument</span></h1>
+      <p>Play music by moving in front of your camera. Everything runs locally in your browser — no video ever leaves your device.</p>
+      <div class="buttons">
+        <button id="btn-start-camera" class="primary" type="button">Start camera</button>
+        <button id="btn-start-file" type="button">Open a video file</button>
+        <button id="btn-start-demo" type="button">Try the demo</button>
+      </div>
+      <p id="start-error" role="alert" hidden></p>
+      <p class="small">Head-tracked pitch · motion-driven velocity · multi-touch / mouse / video. Audio is local-only.</p>
+      <p class="small credit">Built with MediaPipe Hand Tracking + Web Audio</p>
+    </div>
+  </section>
+
+  <!-- v2's module entry point. External script (has src) so Astro leaves it
+       untouched and it loads as a real ES module; its `./x.js` imports resolve
+       relative to its own URL. -->
+  <script type="module" src={`${base}js/main.js`}></script>
+
+  <!-- Keep the old site's debug hook. is:inline so Astro emits it verbatim. -->
+  <script is:inline>
     window.addEventListener('error', (e) => {
       console.error('[caminstrument] runtime error:', e.message);
     });
   </script>
-</App>
+</Instrument>
