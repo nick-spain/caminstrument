@@ -18,8 +18,9 @@ motion source that drives the exact same pipeline, so you can still watch and
 hear it work.
 
 Run (from the repo root):
-    pip install -r opencv/requirements.txt
-    python opencv/server.py          # -> http://localhost:5000
+    pip install -r server/requirements.txt
+    python server/server.py             # -> http://localhost:5000
+    python server/server.py --synthetic # demo blobs, no camera needed
 """
 
 import json
@@ -47,6 +48,9 @@ CAMERA = int(os.environ.get("CAMERA", "0"))
 # How many consecutive near-identical frames before we declare the camera
 # frozen and fall back to the demo source.
 FROZEN_LIMIT = int(os.environ.get("FROZEN_LIMIT", "25"))
+# Force the synthetic demo source even when a camera is present. Set by the
+# --synthetic CLI flag (run.sh / run.bat) or SYNTHETIC=1.
+FORCE_DEMO = ("--synthetic" in sys.argv) or os.environ.get("SYNTHETIC") == "1"
 
 
 class Source:
@@ -74,6 +78,10 @@ class Source:
         return self
 
     def _open_camera(self):
+        if FORCE_DEMO:
+            self.mode = "synthetic"
+            print("--synthetic -> forcing demo motion source (camera not opened)")
+            return
         cam = cv2.VideoCapture(CAMERA)
         if cam.isOpened():
             self.cam = cam
