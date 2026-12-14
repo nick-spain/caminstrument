@@ -1,0 +1,20 @@
+# Reference systemd unit for the Raspberry Pi (install with deploy/setup-pi.sh,
+# which generates a copy filled in with your real username and paths).
+[Unit]
+Description=caminstrument - camera motion to sound
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/caminstrument/server
+Environment=HOST=0.0.0.0
+Environment=PORT=5000
+EnvironmentFile=-/home/pi/caminstrument/.env
+ExecStart=/home/pi/caminstrument/server/.venv/bin/python /home/pi/caminstrument/server/server.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

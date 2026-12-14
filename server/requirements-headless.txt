@@ -1,0 +1,7 @@
+# For the Raspberry Pi and CI: headless OpenCV (no GUI/window libs needed).
+# The --debug preview window simply won't open on these; detection and the
+# Flask server work identically.
+opencv-python-headless>=4.9
+numpy>=1.24
+simpleaudio>=1.0
+flask>=2.0

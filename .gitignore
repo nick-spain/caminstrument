@@ -1,0 +1,37 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.python-version
+
+# --- Node / Astro build output ---
+node_modules/
+site/dist/
+site/.astro/
+.npm/
+.cache/
+
+# --- Editors / OS junk ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Secrets & local config (keep these OUT of git) ---
+.env
+.env.*
+*.pem
+*.key
+id_rsa
+id_ecdsa
+id_ed25519
+*credentials*
+api_key*
+
+# --- CI / runtime ---
+server.log
+*.log

@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install deps (headless OpenCV)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements-headless.txt
+
+      - name: Byte-compile (syntax check)
+        run: python -m compileall -q server
+
+      - name: Secret scan
+        run: |
+          HITS=$(grep -rInE \
+            "BEGIN (RSA|EC|OPENSSH|DSA|PGP) PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]+|sk-[A-Za-z0-9]{20,}|-----BEGIN[A-Z ]*PRIVATE KEY" \
+            --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=dist --exclude-dir=.astro --exclude-dir=.git \
+            . || true)
+          if [ -n "$HITS" ]; then
+            echo "Potential secret found:"; echo "$HITS"; exit 1
+          fi
+          echo "Secret scan clean"
+
+      - name: Logic self-test (no camera, no display)
+        run: python server/_selftest.py
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Build the site
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
+
+      - name: Smoke test (server + synthetic source)
+        run: |
+          python server/server.py > server.log 2>&1 &
+          SERVER_PID=$!
+          sleep 8
+          STATUS=$(curl -sf http://127.0.0.1:5000/api/status)
+          echo "$STATUS"
+          echo "$STATUS" | grep -qE '"mode": "(camera|synthetic)"' || { echo "server not in a working mode"; exit 1; }
+          curl -sf http://127.0.0.1:5000/ -o /dev/null -w "GET /                -> %{http_code}\n"
+          curl -sf http://127.0.0.1:5000/caminstrument -o /dev/null -w "GET /caminstrument -> %{http_code}\n"
+          echo "--- /events (2s) ---"
+          curl -sf -m 2 http://127.0.0.1:5000/events | head -5 || true
+          kill "$SERVER_PID" 2>/dev/null || true
+          echo "SMOKE TEST PASSED"

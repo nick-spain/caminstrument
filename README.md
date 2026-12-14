@@ -1,0 +1,65 @@
+# caminstrument
+
+A webcam that listens for **motion** and plays a **note** from the exact spot
+where it happens — an 8×8 grid of pitches, the more of the frame that moves
+the louder that cell rings. A from-scratch Python 3 / OpenCV rewrite of the
+original *camstrument* project (no MediaPipe).
+
+Two ways to run it from one codebase:
+
+|                 | **Server app**                                   | **GitHub Pages**                          |
+|-----------------|--------------------------------------------------|------------------------------------------|
+| Detection       | `opencv-python` (native, your webcam)            | `opencv.js` (WebAssembly, in-browser)     |
+| Camera          | Your webcam / CSI camera                         | The *visitor's* webcam                    |
+| Runs on         | Mac, Raspberry Pi, Windows, Linux                | Any browser — no server needed            |
+| Served by       | Flask (LAN-accessible)                           | Static files on GitHub Pages              |
+
+## Layout
+
+```
+caminstrument/
+├── server/     the app: motion detection (opencv-python) + Flask server
+├── site/       the UI: an Astro site (served live, or deployed to Pages)
+├── deploy/     Raspberry Pi: systemd unit + one-time setup script
+└── .github/    CI test gate + GitHub Pages deploy
+```
+
+## Run it
+
+### Mac / Linux / Pi  (needs Python 3.9+ and Node 18+)
+```bash
+git clone https://github.com/nick-spain/caminstrument.git
+cd caminstrument
+./server/run.sh                    # or: ./server/run.sh --synthetic
+# open http://localhost:5000/caminstrument
+```
+
+### Windows
+```bat
+git clone https://github.com/nick-spain/caminstrument.git
+cd caminstrument
+server\run.bat
+```
+
+Reachable from other devices on your WiFi:
+```bash
+HOST=0.0.0.0 ./server/run.sh       # then open http://<this-machine-ip>:5000/caminstrument
+```
+
+## Raspberry Pi (always-on)
+```bash
+./deploy/setup-pi.sh
+sudo cp deploy/caminstrument.generated.service /etc/systemd/system/caminstrument.service
+sudo systemctl daemon-reload && sudo systemctl enable --now caminstrument
+```
+Then it lives at `http://<pi-ip>:5000/caminstrument` from any device on the network.
+
+## Notes
+- **Sound** uses the browser's Web Audio API — no extra installs.
+- **No real camera?** `--synthetic` (or the built-in freeze-detector) plays
+  moving blobs so you can see and hear it work.
+- **Cross-platform:** same code on Mac / Pi / Windows / Linux; the Pi and CI
+  use headless OpenCV, the desktops use the full build (which also gives the
+  optional `--debug` motion-mask window).
+- **Original project** (Sean Brewer's *camstrument_client*) is credited in
+  [site](site/) — this is a clean rewrite, not a copy of his code.
