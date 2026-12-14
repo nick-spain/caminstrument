@@ -1,0 +1,224 @@
+---
+// CameraDemo: the web version of caminstrument — a webcam instrument that runs
+// entirely in the browser (no server, no install).
+//
+// - Opens the user's webcam via getUserMedia and shows the live feed.
+// - Detects motion on an 8x8 grid in JS: each frame is downsampled to the grid
+//   and three consecutive frames are combined with an AND of absolute
+//   differences and a threshold — the same idea the Python/OpenCV engine
+//   (server/caminstrument.py) uses, so the browser sounds like the local app.
+// - Active cells light up and play a note from a C-major pentatonic scale.
+// - If the camera is unavailable or permission is denied, it falls back to a
+//   click-to-play grid so the instrument is still usable and audible.
+//
+// NOTE: all logic must live in the <script> below. Astro frontmatter runs at
+// build time, so its variables are NOT visible to this client-side script.
+---
+<section class="cam" id="demo" aria-label="webcam instrument demo">
+  <div class="cam-toolbar">
+    <button id="cam-sound" class="btn" type="button">Enable sound</button>
+    <span id="cam-hint" class="hint">camera is off</span>
+    <span id="cam-status" class="cam-status"></span>
+  </div>
+
+  <div class="cam-body" id="cam-body" hidden>
+    <div class="cam-feed">
+      <video id="cam-video" autoplay playsinline muted></video>
+      <div class="cam-overlay" id="cam-overlay"></div>
+      <div class="cam-live-badge" id="cam-live-badge" hidden>● live</div>
+    </div>
+    <div class="cam-side">
+      <div class="grid cam-grid" id="cam-grid" role="grid" aria-label="playable note grid"></div>
+      <div class="cam-note-row">
+        <span class="cam-note-label">last note</span>
+        <span class="cam-note" id="cam-note">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cam-empty" id="cam-empty">
+    <h3>Your camera, in your browser</h3>
+    <p>Move your hand in front of your webcam and the grid lights up and plays a
+       note for every cell that moves. Everything runs locally — the video never
+       leaves your machine.</p>
+    <button id="cam-start" class="btn" type="button">Start camera</button>
+    <p class="cam-alt" id="cam-alt" hidden>
+      Camera unavailable — play the grid by clicking a cell below instead.
+    </p>
+    <div class="grid cam-grid cam-grid-alt" id="cam-grid-alt" role="grid" aria-label="playable note grid"></div>
+  </div>
+</section>
+
+<script>
+  (() => {
+    const COLS = 8;
+    const ROWS = 8;
+    const NOTE_NAMES = ['C', 'D', 'E', 'G', 'A', 'C', 'D', 'E'];
+
+    // Same note mapping as server/caminstrument.py (cell_to_freq) and
+    // LiveDemo.astro: left -> right climbs C4 D4 E4 G4 A4 C5 D5 E5, and the
+    // top half of the grid sits one octave higher. Audible range 261.63-1318.5 Hz.
+    function pentatonic(row, col) {
+      const colSemis = [0, 2, 4, 7, 9, 12, 14, 16];
+      const half = Math.max(1, Math.floor(ROWS / 2));
+      const oct = row >= half ? 1 : 0;
+      const semis = colSemis[col] + oct * 12;
+      return { hz: 261.63 * Math.pow(2, semis / 12), note: NOTE_NAMES[col] + (4 + oct) };
+    }
+
+    const cells = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const p = pentatonic(r, c);
+        cells.push({ r, c, hz: Math.round(p.hz * 100) / 100, note: p.note });
+      }
+    }
+
+    const el = (id) => document.getElementById(id);
+
+    // ---- note grids ----
+    const buildGrid = (gridEl) => {
+      const map = [];
+      for (let i = 0; i < ROWS * COLS; i++) {
+        const b = document.createElement('button');
+        b.className = 'cell';
+        b.type = 'button';
+        b.dataset.freq = String(cells[i].hz);
+        b.dataset.note = cells[i].note;
+        gridEl.appendChild(b);
+        map.push(b);
+      }
+      return map;
+    };
+    const liveCells = buildGrid(el('cam-grid'));
+    const altCells = buildGrid(el('cam-grid-alt'));
+
+    // ---- audio ----
+    let ctx = null, unlocked = false;
+    const ensureCtx = () => {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    };
+    const play = (freq) => {
+      if (!unlocked) return;
+      const ac = ensureCtx();
+      const t = ac.currentTime;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.9, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      osc.connect(gain).connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.42);
+    };
+    const lastNote = (note) => { el('cam-note').textContent = note; };
+
+    const soundBtn = el('cam-sound');
+    soundBtn.addEventListener('click', () => {
+      ensureCtx();
+      unlocked = !unlocked;
+      soundBtn.textContent = unlocked ? 'Mute' : 'Enable sound';
+      soundBtn.classList.toggle('on', unlocked);
+    });
+
+    // click-to-play for the fallback grid
+    el('cam-grid-alt').addEventListener('click', (e) => {
+      const c = e.target.closest('.cell');
+      if (!c) return;
+      c.classList.add('active');
+      setTimeout(() => c.classList.remove('active'), 200);
+      play(parseFloat(c.dataset.freq));
+      lastNote(c.dataset.note);
+    });
+
+    // ---- motion detection (mirrors server/caminstrument.py) ----
+    const GRID = 8;
+    const THRESHOLD = 20;
+    const work = document.createElement('canvas');
+    work.width = GRID; work.height = GRID;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    const drawGray = (video) => {
+      wctx.drawImage(video, 0, 0, GRID, GRID);
+      const d = wctx.getImageData(0, 0, GRID, GRID).data;
+      const gray = new Float32Array(GRID * GRID);
+      for (let i = 0; i < gray.length; i++) {
+        gray[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+      }
+      return gray;
+    };
+
+    let a = null, b = null; // ring buffer of the last two grid frames
+    let videoEl = null, stream = null, raf = null;
+
+    const overlay = el('cam-overlay');
+    const ovEls = [];
+    for (let i = 0; i < GRID * GRID; i++) {
+      const o = document.createElement('div');
+      o.className = 'ov-cell';
+      overlay.appendChild(o);
+      ovEls.push(o);
+    }
+    const hint = el('cam-hint');
+    const status = el('cam-status');
+
+    const process = () => {
+      if (!videoEl || videoEl.readyState < 2) return;
+      const c = drawGray(videoEl);
+      if (a === null) { a = c; b = c; return; }
+      // AND of the two absolute differences, then threshold (like cv2 bitwise_and + THRESH_BINARY).
+      const lit = new Uint8Array(GRID * GRID);
+      let any = false;
+      for (let i = 0; i < GRID * GRID; i++) {
+        const d1 = Math.abs(c[i] - b[i]);
+        const d2 = Math.abs(b[i] - a[i]);
+        if (d1 > THRESHOLD && d2 > THRESHOLD) { lit[i] = 1; any = true; }
+      }
+      a = b; b = c;
+      for (let i = 0; i < GRID * GRID; i++) {
+        if (lit[i]) {
+          liveCells[i].classList.add('active');
+          setTimeout(() => liveCells[i].classList.remove('active'), 180);
+          play(cells[i].hz);
+          ovEls[i].style.background = 'rgba(86,211,100,0.28)';
+        } else {
+          ovEls[i].style.background = 'transparent';
+        }
+      }
+      if (any) {
+        let best = -1;
+        for (let i = GRID * GRID - 1; i >= 0; i--) { if (lit[i]) { best = i; break; } }
+        if (best >= 0) lastNote(cells[best].note);
+      }
+    };
+
+    const startCamera = async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480, facingMode: 'user' },
+          audio: false,
+        });
+        videoEl = el('cam-video');
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        el('cam-body').hidden = false;
+        el('cam-empty').hidden = true;
+        el('cam-live-badge').hidden = false;
+        hint.textContent = 'move in front of the camera to play';
+        status.textContent = 'live · in your browser';
+        const tick = () => { process(); raf = requestAnimationFrame(tick); };
+        raf = requestAnimationFrame(tick);
+      } catch (err) {
+        // camera blocked or missing -> fallback to click-to-play
+        status.textContent = 'camera unavailable';
+        el('cam-alt').hidden = false;
+        hint.textContent = 'play the grid by clicking';
+      }
+    };
+
+    el('cam-start').addEventListener('click', () => { ensureCtx(); startCamera(); });
+  })();
+</script>

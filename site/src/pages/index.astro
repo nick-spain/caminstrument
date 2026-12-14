@@ -1,22 +1,73 @@
 ---
 import Base from '../layouts/Base.astro';
+import CameraDemo from '../components/CameraDemo.astro';
+import LiveFeed from '../components/LiveFeed.astro';
 ---
-<Base title="Nick — portfolio" description="Portfolio. Caminstrument: play music with your hand over a webcam.">
+<Base
+  title="Caminstrument — play sound with your hand"
+  description="An instrument that plays from your webcam: motion in your room becomes notes. Runs in your browser or on your own hardware."
+>
   <section class="hero">
-    <span class="kicker">portfolio</span>
-    <h1>Nick</h1>
-    <p class="tag">I build small, precise things — from motion-sensing instruments to the web apps and Raspberry Pi builds that ship them.</p>
+    <div class="kicker">webcam instrument</div>
+    <h1>Caminstrument</h1>
+    <p class="tag">
+      Move in front of your camera and the room starts to play. Motion in an
+      8×8 grid is turned into notes from a pentatonic scale — in your browser,
+      or on your own hardware.
+    </p>
   </section>
 
-  <section>
-    <h2>Projects</h2>
-    <div class="cards">
-      <a class="card" href="/caminstrument">
-        <span class="card-kicker">instrument · web · raspberry pi</span>
-        <h3>Caminstrument</h3>
-        <p>Play music with your hand over a webcam. Motion is detected on an 8×8 grid and mapped to a pentatonic scale — a browser instrument, a Python/OpenCV client, and a Pi build.</p>
-        <span class="card-link">view project →</span>
-      </a>
-    </div>
-  </section>
+  <h2>Try it — right in your browser</h2>
+  <p>
+    Allow camera access and the grid lights up wherever your hand moves. The
+    video is processed locally and never leaves your machine.
+  </p>
+  <CameraDemo />
+
+  <h2>Or stream from the local app</h2>
+  <p>
+    Prefer the OpenCV engine on your own machine? Run <code>python server.py</code>
+    and this same page mirrors the feed and notes live over your network.
+  </p>
+  <LiveFeed />
+
+  <h2>How it works</h2>
+  <ol>
+    <li>
+      <strong>Open a camera.</strong> A webcam frame is read every cycle — in the
+      browser or by the Python engine.
+    </li>
+    <li>
+      <strong>Find motion.</strong> The frame is downsampled to an 8×8 grid and
+      compared against the two frames before it. Only pixels that keep moving
+      across all three count, which filters out flicker.
+    </li>
+    <li>
+      <strong>Map to notes.</strong> Each cell is a pitch in a C-major pentatonic
+      scale, so any motion sounds in key.
+    </li>
+    <li>
+      <strong>Play.</strong> Active cells light up and trigger a short plucked note.
+    </li>
+  </ol>
+
+  <h2>Run it yourself</h2>
+  <pre><code># web version — no install, just open the page
+# the browser camera demo above is the whole app
+
+# hardware version — Python 3 + OpenCV
+pip install -r server/requirements.txt
+python server/caminstrument.py --debug</code></pre>
+
+  <h2>Versions</h2>
+  <ul>
+    <li><strong>Browser (this page)</strong> — webcam + in-browser motion detection. No install.</li>
+    <li><strong>Hardware</strong> — the Python/OpenCV engine for a Raspberry Pi or any PC.</li>
+    <li><strong>Local app</strong> — the Flask bridge that streams the engine's feed + notes.</li>
+  </ul>
+
+  <p class="smallprint">
+    An original reimplementation of the classic camstrument idea — webcam motion
+    turned into sound. Not affiliated with or endorsed by Sean Brewer.
+  </p>
 </Base>

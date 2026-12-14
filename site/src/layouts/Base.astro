@@ -6,8 +6,8 @@ interface Props {
   description?: string;
 }
 const {
-  title = 'Nick',
-  description = 'Builds small, precise things — instruments, web apps, and the systems around them.',
+  title = 'Caminstrument',
+  description = 'An instrument that plays from your webcam — motion in your room becomes notes.',
 } = Astro.props;
 const year = new Date().getFullYear();
 ---
@@ -23,10 +23,10 @@ const year = new Date().getFullYear();
   <body>
     <header class="site-header">
       <div class="wrap nav">
-        <a class="brand" href="/">nick</a>
+        <a class="brand" href="/">caminstrument</a>
         <nav>
-          <a href="/">home</a>
-          <a href="/caminstrument">caminstrument</a>
+          <a href="#demo">demo</a>
+          <a href="https://github.com/nick-spain/caminstrument" rel="noopener">github</a>
         </nav>
       </div>
     </header>
@@ -35,7 +35,7 @@ const year = new Date().getFullYear();
     </main>
     <footer class="site-footer">
       <div class="wrap">
-        <p>© {year} · built with Astro</p>
+        <p>© {year} · caminstrument · built with Astro</p>
       </div>
     </footer>
   </body>
