@@ -26,6 +26,11 @@ caminstrument/
 
 ## Run it
 
+> **Full server setup** — the venv, requirements, options, Raspberry
+> Pi/headless, and the standalone desktop app — is in
+> [`server/README.md`](server/README.md). The one-liners below are the fastest
+> path.
+
 ### Mac / Linux / Pi  (needs Python 3.9+ and Node 18+)
 ```bash
 git clone https://github.com/nick-spain/caminstrument.git
@@ -70,7 +75,7 @@ Then it lives at `http://<pi-ip>:5000/caminstrument` from any device on the netw
 - **No real camera?** `--synthetic` (or the built-in freeze-detector) plays
   moving blobs so you can see and hear it work.
 - **Cross-platform:** same code on Mac / Pi / Windows / Linux; the Pi and CI
-  use headless OpenCV, the desktops use the full build (which also gives the
-  optional `--debug` motion-mask window).
+  use headless OpenCV, the desktops use the full build (which also lets the
+  standalone `caminstrument.py` open its optional `--debug` motion-mask window).
 - **Original project** (Sean Brewer's *camstrument_client*) is credited in
   [site](site/) — this is a clean rewrite, not a copy of his code.
