@@ -39,7 +39,7 @@ the Astro site into `site/dist` (if it's missing), and start the server.
 - **A camera** — a webcam or a Raspberry Pi CSI camera — *or skip it:*
   `--synthetic` runs a moving-blob demo so you can see and hear the whole
   pipeline with no camera at all.
-- **Node 18+** — only to build the Astro UI (`site/dist`) if it isn't already
+- **Node 22.23.4+** — only to build the Astro UI (`site/dist`) if it isn't already
   built. The built site is **not** committed, so a fresh clone needs this once;
   `run.sh` does it automatically. If you only need the raw endpoints
   (`/video`, `/events`, `/api/status`), Node isn't required.

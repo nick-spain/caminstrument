@@ -9,10 +9,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -39,7 +39,7 @@ jobs:
         run: python server/_selftest.py
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
@@ -53,7 +53,7 @@ jobs:
 
       - name: Smoke test (server + synthetic source)
         run: |
-          python server/server.py > server.log 2>&1 &
+          python server/server.py --synthetic > server.log 2>&1 &
           SERVER_PID=$!
           sleep 8
           STATUS=$(curl -sf http://127.0.0.1:5000/api/status)

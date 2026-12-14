@@ -31,7 +31,7 @@ caminstrument/
 > [`server/README.md`](server/README.md). The one-liners below are the fastest
 > path.
 
-### Mac / Linux / Pi  (needs Python 3.9+ and Node 18+)
+### Mac / Linux / Pi  (needs Python 3.9+ and Node 22.23.4+ — CI uses Node 24)
 ```bash
 git clone https://github.com/nick-spain/caminstrument.git
 cd caminstrument
