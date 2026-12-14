@@ -58,7 +58,7 @@ jobs:
           sleep 8
           STATUS=$(curl -sf http://127.0.0.1:5000/api/status)
           echo "$STATUS"
-          echo "$STATUS" | grep -qE '"mode": "(camera|synthetic)"' || { echo "server not in a working mode"; exit 1; }
+          echo "$STATUS" | grep -qE '"mode" *: *"(camera|synthetic)"' || { echo "server not in a working mode"; exit 1; }
           curl -sf http://127.0.0.1:5000/ -o /dev/null -w "GET /                -> %{http_code}\n"
           curl -sf http://127.0.0.1:5000/caminstrument -o /dev/null -w "GET /caminstrument -> %{http_code}\n"
           echo "--- /events (2s) ---"
