@@ -1,224 +1,297 @@
 ---
-// CameraDemo: the web version of caminstrument — a webcam instrument that runs
-// entirely in the browser (no server, no install).
-//
-// - Opens the user's webcam via getUserMedia and shows the live feed.
-// - Detects motion on an 8x8 grid in JS: each frame is downsampled to the grid
-//   and three consecutive frames are combined with an AND of absolute
-//   differences and a threshold — the same idea the Python/OpenCV engine
-//   (server/caminstrument.py) uses, so the browser sounds like the local app.
-// - Active cells light up and play a note from a C-major pentatonic scale.
-// - If the camera is unavailable or permission is denied, it falls back to a
-//   click-to-play grid so the instrument is still usable and audible.
-//
-// NOTE: all logic must live in the <script> below. Astro frontmatter runs at
-// build time, so its variables are NOT visible to this client-side script.
+// Caminstrument app shell. All logic lives in caminstrument.js (client-side).
 ---
-<section class="cam" id="demo" aria-label="webcam instrument demo">
-  <div class="cam-toolbar">
-    <button id="cam-sound" class="btn" type="button">Enable sound</button>
-    <span id="cam-hint" class="hint">camera is off</span>
-    <span id="cam-status" class="cam-status"></span>
+<div class="ci" id="ci">
+  <canvas class="ci-stage" id="ci-stage"></canvas>
+  <video id="ci-video" muted playsinline autoplay style="position:absolute;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+
+  <div class="ci-hud" id="ci-hud"></div>
+
+  <div class="ci-toolbar" role="toolbar" aria-label="Caminstrument controls">
+    <button id="ci-settings" type="button">Settings</button>
+    <button id="ci-mute" type="button">Mute</button>
+    <button id="ci-full" type="button">Fullscreen</button>
   </div>
 
-  <div class="cam-body" id="cam-body" hidden>
-    <div class="cam-feed">
-      <video id="cam-video" autoplay playsinline muted></video>
-      <div class="cam-overlay" id="cam-overlay"></div>
-      <div class="cam-live-badge" id="cam-live-badge" hidden>● live</div>
+  <aside class="ci-panel" id="ci-panel" aria-label="Settings">
+    <div class="ci-panel-head">
+      <h2>Settings</h2>
+      <button id="ci-panel-close" type="button" aria-label="Close">✕</button>
     </div>
-    <div class="cam-side">
-      <div class="grid cam-grid" id="cam-grid" role="grid" aria-label="playable note grid"></div>
-      <div class="cam-note-row">
-        <span class="cam-note-label">last note</span>
-        <span class="cam-note" id="cam-note">—</span>
-      </div>
+    <div class="ci-panel-body" id="ci-panel-body"></div>
+    <div class="ci-panel-foot">
+      <button id="ci-preset-save" type="button">Save preset</button>
+      <button id="ci-reset" type="button">Reset</button>
     </div>
-  </div>
+  </aside>
 
-  <div class="cam-empty" id="cam-empty">
-    <h3>Your camera, in your browser</h3>
-    <p>Move your hand in front of your webcam and the grid lights up and plays a
-       note for every cell that moves. Everything runs locally — the video never
-       leaves your machine.</p>
-    <button id="cam-start" class="btn" type="button">Start camera</button>
-    <p class="cam-alt" id="cam-alt" hidden>
-      Camera unavailable — play the grid by clicking a cell below instead.
+  <div class="ci-start" id="ci-start">
+    <h1>Caminstrument</h1>
+    <p>
+      A webcam instrument. Motion in front of the camera plays notes and paints
+      light. Your camera stays on this device — nothing is uploaded.
     </p>
-    <div class="grid cam-grid cam-grid-alt" id="cam-grid-alt" role="grid" aria-label="playable note grid"></div>
+    <div class="ci-start-actions">
+      <button id="ci-start-cam" type="button" class="primary">Start with camera</button>
+      <button id="ci-start-demo" type="button">Try the demo</button>
+    </div>
+    <p class="ci-privacy">Keyboard: <b>S</b> settings · <b>M</b> mute · <b>F</b> fullscreen</p>
   </div>
-</section>
 
-<script>
-  (() => {
-    const COLS = 8;
-    const ROWS = 8;
-    const NOTE_NAMES = ['C', 'D', 'E', 'G', 'A', 'C', 'D', 'E'];
+  <div class="ci-toast" id="ci-toast"></div>
+</div>
 
-    // Same note mapping as server/caminstrument.py (cell_to_freq) and
-    // LiveDemo.astro: left -> right climbs C4 D4 E4 G4 A4 C5 D5 E5, and the
-    // top half of the grid sits one octave higher. Audible range 261.63-1318.5 Hz.
-    function pentatonic(row, col) {
-      const colSemis = [0, 2, 4, 7, 9, 12, 14, 16];
-      const half = Math.max(1, Math.floor(ROWS / 2));
-      const oct = row >= half ? 1 : 0;
-      const semis = colSemis[col] + oct * 12;
-      return { hz: 261.63 * Math.pow(2, semis / 12), note: NOTE_NAMES[col] + (4 + oct) };
-    }
+<style>
+  .ci {
+    position: relative;
+    width: 100%;
+    height: 100vh;
+    overflow: hidden;
+    background: #05060c;
+    color: #eaf2ff;
+    font-family: var(--font-sans, system-ui, sans-serif);
+    user-select: none;
+  }
+  .ci-stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 1;
+  }
+  .ci-hud {
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    z-index: 5;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 12px;
+    color: #9fb2d6;
+    pointer-events: none;
+  }
+  .ci-hud-row { display: flex; align-items: center; gap: 8px; }
+  .ci-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #3a4a6b; display: inline-block;
+    box-shadow: 0 0 0 0 rgba(77, 225, 255, 0);
+  }
+  .ci-dot.on {
+    background: #4de1ff;
+    box-shadow: 0 0 10px 2px rgba(77, 225, 255, 0.6);
+  }
+  .ci-hud-note {
+    font-size: 30px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.02em;
+    line-height: 1.1;
+  }
+  .ci-hud-cells { font-size: 11px; }
 
-    const cells = [];
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const p = pentatonic(r, c);
-        cells.push({ r, c, hz: Math.round(p.hz * 100) / 100, note: p.note });
-      }
-    }
+  .ci-toolbar {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    z-index: 6;
+    display: flex;
+    gap: 8px;
+  }
+  .ci-toolbar button {
+    font: inherit;
+    font-size: 13px;
+    color: #d7e3fb;
+    background: rgba(18, 24, 44, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 7px 13px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .ci-toolbar button:hover {
+    background: rgba(77, 225, 255, 0.14);
+    border-color: rgba(77, 225, 255, 0.5);
+    color: #fff;
+  }
+  .ci-toolbar button.on {
+    background: rgba(255, 90, 90, 0.16);
+    border-color: rgba(255, 120, 120, 0.5);
+    color: #ffd9d9;
+  }
 
-    const el = (id) => document.getElementById(id);
+  .ci-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: 100%;
+    width: min(340px, 92vw);
+    z-index: 7;
+    background: rgba(10, 14, 28, 0.96);
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: -20px 0 60px rgba(0, 0, 0, 0.5);
+    transform: translateX(100%);
+    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    flex-direction: column;
+  }
+  .ci-panel.open { transform: translateX(0); }
+  .ci-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .ci-panel-head h2 { font-size: 16px; margin: 0; }
+  .ci-panel-head button {
+    background: none; border: none; color: #9fb2d6;
+    font-size: 18px; cursor: pointer; line-height: 1;
+  }
+  .ci-panel-head button:hover { color: #fff; }
+  .ci-panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 18px 18px;
+  }
+  .ci-panel-body details {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 6px 0;
+  }
+  .ci-panel-body summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #4de1ff;
+    padding: 8px 0;
+    list-style: none;
+  }
+  .ci-panel-body summary::-webkit-details-marker { display: none; }
+  .ci-panel-body summary::before {
+    content: '▸';
+    display: inline-block;
+    margin-right: 8px;
+    transition: transform 0.15s;
+  }
+  details[open] summary::before { transform: rotate(90deg); }
 
-    // ---- note grids ----
-    const buildGrid = (gridEl) => {
-      const map = [];
-      for (let i = 0; i < ROWS * COLS; i++) {
-        const b = document.createElement('button');
-        b.className = 'cell';
-        b.type = 'button';
-        b.dataset.freq = String(cells[i].hz);
-        b.dataset.note = cells[i].note;
-        gridEl.appendChild(b);
-        map.push(b);
-      }
-      return map;
-    };
-    const liveCells = buildGrid(el('cam-grid'));
-    const altCells = buildGrid(el('cam-grid-alt'));
+  .ctl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0;
+  }
+  .ctl label { display: flex; align-items: center; gap: 10px; }
+  .ctl-name { font-size: 13px; color: #cfe0ff; flex: 1; }
+  .ctl-range { display: grid; grid-template-columns: 1fr 52px; align-items: center; gap: 10px; width: 100%; }
+  .ctl-range input[type='range'] { width: 100%; accent-color: #4de1ff; }
+  .ctl-range output {
+    font-family: var(--font-mono, monospace);
+    font-size: 12px; color: #9fb2d6; text-align: right;
+  }
+  .ctl select {
+    font: inherit; font-size: 13px;
+    color: #eaf2ff; background: #101731;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px; padding: 5px 8px; cursor: pointer;
+  }
+  .ctl-toggle input[type='checkbox'] {
+    width: 18px; height: 18px; accent-color: #4de1ff; cursor: pointer;
+  }
+  .ctl-color input[type='color'] {
+    width: 40px; height: 26px; border: none; background: none; cursor: pointer; padding: 0;
+  }
+  .ci-panel-foot {
+    display: flex; gap: 8px;
+    padding: 14px 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .ci-panel-foot button {
+    flex: 1; font: inherit; font-size: 13px;
+    background: #101731; color: #d7e3fb;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px; padding: 8px 10px; cursor: pointer;
+  }
+  .ci-panel-foot button:hover { border-color: rgba(77, 225, 255, 0.5); color: #fff; }
 
-    // ---- audio ----
-    let ctx = null, unlocked = false;
-    const ensureCtx = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      return ctx;
-    };
-    const play = (freq) => {
-      if (!unlocked) return;
-      const ac = ensureCtx();
-      const t = ac.currentTime;
-      const osc = ac.createOscillator();
-      const gain = ac.createGain();
-      osc.type = 'triangle';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.9, t + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
-      osc.connect(gain).connect(ac.destination);
-      osc.start(t);
-      osc.stop(t + 0.42);
-    };
-    const lastNote = (note) => { el('cam-note').textContent = note; };
+  .ci-start {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    background: radial-gradient(120% 120% at 50% 0%, rgba(20, 30, 60, 0.55), rgba(5, 6, 12, 0.85));
+    transition: opacity 0.4s, visibility 0.4s;
+  }
+  .ci-start.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+  .ci-start h1 {
+    margin: 0 0 10px;
+    font-size: clamp(34px, 7vw, 62px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    background: linear-gradient(90deg, #fff, #4de1ff);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .ci-start p {
+    max-width: 46ch;
+    color: #a9bce0;
+    font-size: 15px;
+    line-height: 1.55;
+    margin: 0 0 22px;
+  }
+  .ci-start-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .ci-start-actions button {
+    font: inherit; font-size: 15px; font-weight: 600;
+    padding: 13px 22px; border-radius: 13px; cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #141c36; color: #eaf2ff;
+    transition: transform 0.1s, background 0.15s, border-color 0.15s;
+  }
+  .ci-start-actions button:hover { transform: translateY(-1px); border-color: rgba(77, 225, 255, 0.5); }
+  .ci-start-actions button.primary {
+    background: linear-gradient(90deg, #16a0c0, #1f6fd6);
+    border-color: rgba(77, 225, 255, 0.6);
+    color: #fff;
+    box-shadow: 0 8px 30px rgba(40, 140, 220, 0.35);
+  }
+  .ci-privacy { font-size: 12px !important; color: #7c8db5 !important; margin-top: 26px !important; }
+  .ci-privacy b { color: #cfe0ff; }
 
-    const soundBtn = el('cam-sound');
-    soundBtn.addEventListener('click', () => {
-      ensureCtx();
-      unlocked = !unlocked;
-      soundBtn.textContent = unlocked ? 'Mute' : 'Enable sound';
-      soundBtn.classList.toggle('on', unlocked);
-    });
+  .ci-toast {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    z-index: 9;
+    background: rgba(16, 23, 49, 0.94);
+    border: 1px solid rgba(77, 225, 255, 0.4);
+    color: #eaf2ff;
+    font-size: 13px;
+    padding: 10px 18px;
+    border-radius: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s, transform 0.25s;
+    max-width: 86vw;
+    text-align: center;
+  }
+  .ci-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
 
-    // click-to-play for the fallback grid
-    el('cam-grid-alt').addEventListener('click', (e) => {
-      const c = e.target.closest('.cell');
-      if (!c) return;
-      c.classList.add('active');
-      setTimeout(() => c.classList.remove('active'), 200);
-      play(parseFloat(c.dataset.freq));
-      lastNote(c.dataset.note);
-    });
-
-    // ---- motion detection (mirrors server/caminstrument.py) ----
-    const GRID = 8;
-    const THRESHOLD = 20;
-    const work = document.createElement('canvas');
-    work.width = GRID; work.height = GRID;
-    const wctx = work.getContext('2d', { willReadFrequently: true });
-    const drawGray = (video) => {
-      wctx.drawImage(video, 0, 0, GRID, GRID);
-      const d = wctx.getImageData(0, 0, GRID, GRID).data;
-      const gray = new Float32Array(GRID * GRID);
-      for (let i = 0; i < gray.length; i++) {
-        gray[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
-      }
-      return gray;
-    };
-
-    let a = null, b = null; // ring buffer of the last two grid frames
-    let videoEl = null, stream = null, raf = null;
-
-    const overlay = el('cam-overlay');
-    const ovEls = [];
-    for (let i = 0; i < GRID * GRID; i++) {
-      const o = document.createElement('div');
-      o.className = 'ov-cell';
-      overlay.appendChild(o);
-      ovEls.push(o);
-    }
-    const hint = el('cam-hint');
-    const status = el('cam-status');
-
-    const process = () => {
-      if (!videoEl || videoEl.readyState < 2) return;
-      const c = drawGray(videoEl);
-      if (a === null) { a = c; b = c; return; }
-      // AND of the two absolute differences, then threshold (like cv2 bitwise_and + THRESH_BINARY).
-      const lit = new Uint8Array(GRID * GRID);
-      let any = false;
-      for (let i = 0; i < GRID * GRID; i++) {
-        const d1 = Math.abs(c[i] - b[i]);
-        const d2 = Math.abs(b[i] - a[i]);
-        if (d1 > THRESHOLD && d2 > THRESHOLD) { lit[i] = 1; any = true; }
-      }
-      a = b; b = c;
-      for (let i = 0; i < GRID * GRID; i++) {
-        if (lit[i]) {
-          liveCells[i].classList.add('active');
-          setTimeout(() => liveCells[i].classList.remove('active'), 180);
-          play(cells[i].hz);
-          ovEls[i].style.background = 'rgba(86,211,100,0.28)';
-        } else {
-          ovEls[i].style.background = 'transparent';
-        }
-      }
-      if (any) {
-        let best = -1;
-        for (let i = GRID * GRID - 1; i >= 0; i--) { if (lit[i]) { best = i; break; } }
-        if (best >= 0) lastNote(cells[best].note);
-      }
-    };
-
-    const startCamera = async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: 640, height: 480, facingMode: 'user' },
-          audio: false,
-        });
-        videoEl = el('cam-video');
-        videoEl.srcObject = stream;
-        await videoEl.play();
-        el('cam-body').hidden = false;
-        el('cam-empty').hidden = true;
-        el('cam-live-badge').hidden = false;
-        hint.textContent = 'move in front of the camera to play';
-        status.textContent = 'live · in your browser';
-        const tick = () => { process(); raf = requestAnimationFrame(tick); };
-        raf = requestAnimationFrame(tick);
-      } catch (err) {
-        // camera blocked or missing -> fallback to click-to-play
-        status.textContent = 'camera unavailable';
-        el('cam-alt').hidden = false;
-        hint.textContent = 'play the grid by clicking';
-      }
-    };
-
-    el('cam-start').addEventListener('click', () => { ensureCtx(); startCamera(); });
-  })();
+<script type="module">
+  import { init } from './caminstrument.js';
+  const rootEl = document.querySelector('#ci');
+  if (rootEl) {
+    const app = init(rootEl);
+    window.__caminstrument = app;
+  }
 </script>

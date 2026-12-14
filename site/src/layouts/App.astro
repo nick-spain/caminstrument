@@ -1,0 +1,19 @@
+---
+// Minimal layout for the full-screen instrument app (no site chrome).
+import '../styles/global.css';
+const { title, description } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#05060c" />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

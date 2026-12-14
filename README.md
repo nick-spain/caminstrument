@@ -34,6 +34,17 @@ cd caminstrument
 # open http://localhost:5000/caminstrument
 ```
 
+> **macOS: port 5000 is taken by AirPlay.** The macOS AirPlay Receiver listens on
+> port 5000 by default, so the server can fail to bind with "Address already in
+> use". Either point it at another port:
+>
+> ```bash
+> PORT=5001 ./server/run.sh        # then open http://localhost:5001/caminstrument
+> ```
+>
+> …or switch AirPlay off: Control Center → AirPlay Receiver (or System Settings
+> → General → AirDrop & Handoff). `PORT` works the same on Windows/Linux/Pi.
+
 ### Windows
 ```bat
 git clone https://github.com/nick-spain/caminstrument.git
