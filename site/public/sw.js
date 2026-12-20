@@ -1,4 +1,4 @@
-// Service worker: lets Camstrument run offline once it has been opened online.
+// Service worker: lets Caminstrument run offline once it has been opened online.
 //  - The app's own files: network first (so updates show up), cached copy when offline.
 //  - Hand-tracking files from the CDN: cached after first use (they're versioned
 //    and never change), so fingertip mode works offline too.

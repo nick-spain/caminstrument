@@ -51,7 +51,7 @@ export class Recorder {
 function save(blob, ext) {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
-  const name = `camstrument-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
+  const name = `caminstrument-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

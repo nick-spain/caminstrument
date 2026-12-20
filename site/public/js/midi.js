@@ -1,4 +1,4 @@
-// Sends the notes Camstrument plays to MIDI devices (a hardware synth, or a DAW
+// Sends the notes Caminstrument plays to MIDI devices (a hardware synth, or a DAW
 // through a virtual MIDI port), so you can record them or play along on another
 // instrument. Sean Brewer's 2015 setup did the same over the network: the
 // camera computer sent each note to a second machine that made the sound, and

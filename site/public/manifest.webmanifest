@@ -1,6 +1,6 @@
 {
-  "name": "Camstrument",
-  "short_name": "Camstrument",
+  "name": "Caminstrument",
+  "short_name": "Caminstrument",
   "description": "Play music by moving in front of your camera.",
   "start_url": "./",
   "scope": "./",
