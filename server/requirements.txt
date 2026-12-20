@@ -1,6 +1,7 @@
 opencv-python>=4.9
 numpy>=1.24
 # optional, only needed for the built-in tone mode (--sound tone)
-simpleaudio>=1.0
+# (no ready-made Windows build for Python 3.10 and newer, so skip it there)
+simpleaudio>=1.0; platform_system != "Windows" or python_version < "3.10"
 # local web app (server.py): serves the Astro site + runs the camera loop
 flask>=2.0

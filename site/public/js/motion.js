@@ -523,5 +523,3 @@ export class MotionDetector {
     }
   }
 }
-
-export const motion = new MotionDetector();

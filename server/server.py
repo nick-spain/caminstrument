@@ -11,11 +11,16 @@ and Astro run together?" -- yes:
   * The browser shows the live feed (/video), receives motion events (/events),
     and plays the matching notes with the Web Audio API.
 
+The camera is opened only while a viewer is reading /video or /events, and
+released again when the last viewer leaves (mode "idle"), so it never fights
+the browser's own camera stream for the device. Under --synthetic the demo
+source runs all the time and never idles.
+
 If the camera can't be opened (no device, or macOS permission denied) -- or
-opens but delivers frozen frames (macOS sometimes reports the device as ready
-without actually streaming video) -- the server falls back to a synthetic
+streams exactly identical frames (some drivers report the device as ready
+without actually delivering video) -- the server falls back to a synthetic
 motion source that drives the exact same pipeline, so you can still watch and
-hear it work.
+hear it work, and retries the camera every CAMERA_RETRY seconds.
 
 Run (from the repo root):
     pip install -r server/requirements.txt
@@ -45,9 +50,12 @@ ROWS = int(os.environ.get("ROWS", "8"))
 COLS = int(os.environ.get("COLS", "8"))
 THRESHOLD = int(os.environ.get("THRESHOLD", "20"))
 CAMERA = int(os.environ.get("CAMERA", "0"))
-# How many consecutive near-identical frames before we declare the camera
-# frozen and fall back to the demo source.
-FROZEN_LIMIT = int(os.environ.get("FROZEN_LIMIT", "25"))
+# How many consecutive EXACTLY identical frames before we declare the camera
+# frozen and fall back to the demo source. (A real, just very still, camera
+# changes a little between frames, so only truly repeated frames count.)
+FROZEN_LIMIT = int(os.environ.get("FROZEN_LIMIT", "75"))
+# How often (seconds) to retry the camera while running on the demo source.
+CAMERA_RETRY = int(os.environ.get("CAMERA_RETRY", "10"))
 # Force the synthetic demo source even when a camera is present. Set by the
 # --synthetic CLI flag (run.sh / run.bat) or SYNTHETIC=1.
 FORCE_DEMO = ("--synthetic" in sys.argv) or os.environ.get("SYNTHETIC") == "1"
@@ -56,39 +64,68 @@ FORCE_DEMO = ("--synthetic" in sys.argv) or os.environ.get("SYNTHETIC") == "1"
 class Source:
     """A thread that continuously produces the latest frame + active cells.
 
-    Live (camera) when available, synthetic (demo) otherwise. A camera that
-    reports open but streams frozen frames is detected and switched away from.
+    The camera is opened only while at least one viewer is using /video or
+    /events, and released when the last viewer leaves (mode "idle"; with
+    FORCE_DEMO on, the demo source just keeps running). When the
+    camera is unavailable, fails, or streams identical frames, the source
+    falls back to synthetic demo motion and retries the camera every
+    CAMERA_RETRY seconds. Only this thread ever opens, reads or releases the
+    camera -- request handlers just count viewers.
     """
 
     def __init__(self):
-        self.mode = None            # "camera" | "synthetic"
+        self.mode = "idle"          # "idle" | "camera" | "synthetic"
         self.cam = None
         self._lock = threading.Lock()
+        self._viewers = 0           # /video + /events consumers, under _lock
         self._frame = None          # latest BGR frame
         self._cells = []            # latest [(col, row, freq)]
         self._ticks = 0
         self._t0 = time.time()
         self._stop = threading.Event()
+        self._prev = self._curr = self._nxt = None  # 3-frame motion history
         self._last_gray = None      # previous camera frame, for freeze detection
-        self._frozen = 0            # consecutive near-identical frames seen
+        self._frozen = 0            # consecutive exactly-identical frames seen
+        self._last_retry = 0.0      # last camera-retry attempt (time.time())
 
     def start(self):
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return self
 
+    def _try_camera(self):
+        """Open the camera and verify it actually delivers a frame.
+
+        Called only from the Source thread. On success the camera is left
+        open and mode becomes "camera"; on failure nothing is left open.
+        """
+        cam = cv2.VideoCapture(CAMERA)
+        if cam.isOpened():
+            ok, frame = cam.read()
+            if ok and frame is not None:
+                self.cam = cam
+                self.mode = "camera"
+                return True
+            cam.release()
+        return False
+
     def _open_camera(self):
         if FORCE_DEMO:
             self.mode = "synthetic"
             print("--synthetic -> forcing demo motion source (camera not opened)")
             return
-        cam = cv2.VideoCapture(CAMERA)
-        if cam.isOpened():
-            self.cam = cam
-            self.mode = "camera"
+        if self._try_camera():
+            print("camera open -> live motion source")
             return
         self.mode = "synthetic"
+        self._last_retry = time.time()
         print("camera unavailable -> synthetic motion source (demo mode)")
+
+    def _reset_motion(self):
+        """Clear the motion history so a source switch never fakes movement."""
+        self._prev = self._curr = self._nxt = None
+        self._last_gray = None
+        self._frozen = 0
 
     def _to_synthetic(self, reason):
         print(reason + " -> synthetic motion source (demo mode)")
@@ -96,8 +133,28 @@ class Source:
             self.cam.release()
             self.cam = None
         self.mode = "synthetic"
-        self._frozen = 0
-        self._last_gray = None
+        self._reset_motion()
+        self._last_retry = time.time()
+
+    def _to_idle(self):
+        """Last viewer left: close the camera and do no image work at all."""
+        print("no viewers -> releasing camera (idle mode)")
+        if self.cam is not None:
+            self.cam.release()
+            self.cam = None
+        self.mode = "idle"
+        self._reset_motion()
+        with self._lock:
+            self._frame = None
+            self._cells = []
+
+    def add_viewer(self):
+        with self._lock:
+            self._viewers += 1
+
+    def drop_viewer(self):
+        with self._lock:
+            self._viewers = max(0, self._viewers - 1)
 
     def _synth(self, t, w=640, h=480):
         """Two bright disks on a dark field, moving on Lissajous paths.
@@ -117,10 +174,23 @@ class Source:
             return self._frame, list(self._cells)
 
     def _run(self):
-        self._open_camera()
-        prev = curr = nxt = None
         while not self._stop.is_set():
             t = time.time() - self._t0
+            with self._lock:
+                viewers = self._viewers
+            if viewers == 0 and not FORCE_DEMO:
+                # Nobody is watching /video or /events: keep the camera
+                # closed (the browser may be using it) and wait cheaply.
+                if self.mode != "idle":
+                    self._to_idle()
+                if self._stop.wait(0.5):
+                    break
+                continue
+            if self.mode == "idle":
+                # First viewer since startup (or since the last idle period):
+                # pick a source and start from a clean motion history.
+                self._reset_motion()
+                self._open_camera()
             if self.mode == "camera":
                 if self.cam is None:
                     self._to_synthetic("camera unavailable")
@@ -132,10 +202,11 @@ class Source:
                 gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
                 # Freeze detector: some drivers report the camera as open but
-                # keep returning the same frame. If consecutive frames stop
-                # changing, treat it as unusable and fall back to the demo.
+                # keep returning the very same frame. Count a frame as frozen
+                # only when it is EXACTLY identical to the previous one, so a
+                # real (just very still) webcam is never mistaken for frozen.
                 if self._last_gray is not None:
-                    if cv2.absdiff(gray, self._last_gray).mean() < 1.5:
+                    if cv2.absdiff(gray, self._last_gray).max() == 0:
                         self._frozen += 1
                     else:
                         self._frozen = 0
@@ -144,14 +215,22 @@ class Source:
                         continue
                 self._last_gray = gray
 
-                if prev is None:
-                    prev = curr = nxt = gray
+                if self._prev is None:
+                    self._prev = self._curr = self._nxt = gray
                     mask = np.zeros_like(gray)
                 else:
-                    prev, curr, nxt = curr, nxt, gray
-                    mask = ci.motion_mask(prev, curr, nxt, THRESHOLD)
+                    self._prev, self._curr, self._nxt = self._curr, self._nxt, gray
+                    mask = ci.motion_mask(self._prev, self._curr, self._nxt, THRESHOLD)
                 frame_out = frame
             else:
+                # Demo mode: if we got here because the camera failed, retry
+                # it every CAMERA_RETRY seconds (never under FORCE_DEMO).
+                if not FORCE_DEMO and time.time() - self._last_retry >= CAMERA_RETRY:
+                    self._last_retry = time.time()
+                    if self._try_camera():
+                        self._reset_motion()
+                        print("camera back -> live motion source")
+                        continue
                 f1, f2, f3 = self._synth(t - 0.08), self._synth(t - 0.04), self._synth(t)
                 mask = ci.motion_mask(f1, f2, f3, THRESHOLD)
                 frame_out = cv2.cvtColor(f3, cv2.COLOR_GRAY2BGR)
@@ -198,14 +277,18 @@ def video():
     boundary = "frame"
 
     def gen():
-        while not SRC._stop.is_set():
-            frame, _ = SRC.snapshot()
-            if frame is None:
-                time.sleep(0.1)
-                continue
-            yield (b"--" + boundary.encode() + b"\r\n"
-                   b"Content-Type: image/jpeg\r\n\r\n" + _jpeg(frame) + b"\r\n")
-            time.sleep(0.04)
+        SRC.add_viewer()
+        try:
+            while not SRC._stop.is_set():
+                frame, _ = SRC.snapshot()
+                if frame is None:
+                    time.sleep(0.1)
+                    continue
+                yield (b"--" + boundary.encode() + b"\r\n"
+                       b"Content-Type: image/jpeg\r\n\r\n" + _jpeg(frame) + b"\r\n")
+                time.sleep(0.04)
+        finally:
+            SRC.drop_viewer()
 
     return Response(gen(),
                     mimetype="multipart/x-mixed-replace; boundary=" + boundary)
@@ -215,16 +298,20 @@ def video():
 def events():
     def gen():
         last = None
-        yield "retry: 3000\n\n"
-        while not SRC._stop.is_set():
-            _, cells = SRC.snapshot()
-            payload = json.dumps({"mode": SRC.mode, "cells": cells})
-            if payload != last:
-                yield "data: " + payload + "\n\n"
-                last = payload
-            else:
-                yield ": keepalive\n\n"
-            time.sleep(0.1)
+        SRC.add_viewer()
+        try:
+            yield "retry: 3000\n\n"
+            while not SRC._stop.is_set():
+                _, cells = SRC.snapshot()
+                payload = json.dumps({"mode": SRC.mode, "cells": cells})
+                if payload != last:
+                    yield "data: " + payload + "\n\n"
+                    last = payload
+                else:
+                    yield ": keepalive\n\n"
+                time.sleep(0.1)
+        finally:
+            SRC.drop_viewer()
 
     return Response(gen(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache",

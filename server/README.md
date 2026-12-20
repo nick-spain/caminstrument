@@ -1,7 +1,9 @@
 # `server/` — camera-to-sound web server
 
-Flask + OpenCV. A background thread reads the camera, diffs consecutive frames,
-and maps motion on an `8×8` grid to note frequencies. Flask serves the built
+Flask + OpenCV. A background thread produces the latest frame + active cells
+(the camera is opened only while a viewer is watching `/video` or `/events`),
+diffs consecutive frames, and maps motion on an `8×8` grid to note frequencies.
+Flask serves the built
 Astro site, an MJPEG video feed, and a live event stream — **the browser plays
 the notes with Web Audio; the server itself produces no sound.**
 
@@ -98,11 +100,17 @@ cd ..\server
 | `CAMERA` | `0` | Camera index |
 | `ROWS` / `COLS` | `8` / `8` | Grid size |
 | `THRESHOLD` | `20` | 0–255 frame difference that counts as motion (lower = more sensitive) |
-| `FROZEN_LIMIT` | `25` | Near-identical frames before a frozen camera falls back to the demo |
+| `FROZEN_LIMIT` | `75` | Consecutive EXACTLY identical frames before a frozen camera falls back to the demo |
+| `CAMERA_RETRY` | `10` | Seconds between camera retries while running on the demo source |
 
 The server **also** auto-falls back to the synthetic demo on its own when the
-camera is missing or frozen — `--synthetic` is mainly for *seeing* the demo on
-a machine that does have a camera.
+camera is missing or frozen, and (unless `--synthetic`) retries the camera
+every `CAMERA_RETRY` seconds — `--synthetic` is mainly for *seeing* the demo
+on a machine that does have a camera. The camera is only opened while
+`/video` or `/events` has a viewer (mode `camera`); when the last viewer
+leaves it is released again and the server sits in mode `idle` until the next viewer arrives, so it never fights the browser's own camera stream for
+the device. Under `--synthetic` the demo runs all the time, with or without
+viewers, and the mode is always `synthetic` (never `idle`).
 
 ## macOS: port 5000 is taken by AirPlay
 
@@ -121,7 +129,7 @@ PORT=5001 ./.venv/bin/python server.py     # then open http://localhost:5001/cam
 | `/`, `/caminstrument` | The built Astro site (served from `site/dist`) |
 | `/video` | MJPEG stream of the camera (or the synthetic demo) |
 | `/events` | Server-Sent Events: motion cells + note frequencies |
-| `/api/status` | JSON: `mode` (`camera`/`synthetic`), grid size, active cells, `dist_present` |
+| `/api/status` | JSON: `mode` (`camera`/`synthetic`/`idle`), grid size, active cells, `dist_present` |
 
 ## Raspberry Pi / headless
 
@@ -167,5 +175,7 @@ Audio notes; the server never produces sound.
 ./.venv/bin/python _selftest.py
 ```
 
-Exercises the pure motion → grid → frequency logic (no camera, no display) and
-prints the note range. The CI pipeline runs this on every push.
+Exercises the motion → grid → frequency logic and, with a fake camera object,
+the server's camera-source behaviour (no real camera is ever opened); the
+server checks are skipped with a printed note when flask is not installed.
+The CI pipeline runs this on every push.

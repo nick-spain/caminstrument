@@ -51,6 +51,14 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
+  // The server's live streams (/video, /events) never end, and /api/* is the
+  // server's JSON: none of it may sit in the offline cache (a never-ending
+  // stream would make it grow without limit).
+  if (url.origin === self.location.origin) {
+    const last = url.pathname.split('/').filter(Boolean).pop();
+    if (last === 'video' || last === 'events' || url.pathname.includes('/api/')) return;
+  }
+
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(req)
