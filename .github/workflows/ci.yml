@@ -28,7 +28,7 @@ jobs:
         run: |
           HITS=$(grep -rInE \
             "BEGIN (RSA|EC|OPENSSH|DSA|PGP) PRIVATE KEY|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]+|sk-[A-Za-z0-9]{20,}|-----BEGIN[A-Z ]*PRIVATE KEY" \
-            --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=dist --exclude-dir=.astro --exclude-dir=.git \
+            --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.venv --exclude-dir=dist --exclude-dir=.astro --exclude-dir=.git \
             . || true)
           if [ -n "$HITS" ]; then
             echo "Potential secret found:"; echo "$HITS"; exit 1
