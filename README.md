@@ -70,6 +70,19 @@ sudo systemctl daemon-reload && sudo systemctl enable --now caminstrument
 ```
 Then it lives at `http://<pi-ip>:5000/caminstrument` from any device on the network.
 
+## Plans
+One source (`site/`) feeds every version, so an update reaches all of them.
+- [x] **Website** — updates itself on every push to `main`.
+- [ ] **Desktop app (Electron)** — an installer and a portable `.exe` from one
+  build. GitHub Actions builds both when a version is tagged and posts them as
+  a Release; the installed app updates itself from there, and the portable one
+  says when a newer version is out.
+- [ ] **iPhone app** — wrap `site/` with Capacitor and test it through
+  TestFlight. Needs an Apple Developer account ($99/year), which also signs
+  the Mac build.
+- [ ] **Code signing** — so Windows and macOS stop warning about an unknown
+  publisher.
+
 ## Notes
 - **Sound** uses the browser's Web Audio API — no extra installs.
 - **No real camera?** `--synthetic` (or the built-in freeze-detector) plays

@@ -34,6 +34,49 @@ function perc(param, t, attack, peak, decay) {
   return t + attack + decay;
 }
 
+/** 0.1 s of silence as a WAV file (8 kHz, 8-bit mono). */
+function silentWav() {
+  const n = 800;
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  new Uint8Array(buf, 44).fill(128);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+/**
+ * iPhones mute web page sound when the Ring/Silent switch is on silent. Every
+ * iPhone browser (Safari, Chrome, Firefox...) uses Apple's engine, so this
+ * applies to all of them. Marking the page as a music player lets it play
+ * anyway. Must run during a tap. Other phones and computers are not affected.
+ */
+let silentEl = null;
+function playEvenOnSilent() {
+  // iOS 16.4+ (Safari and every other iPhone browser)
+  if (navigator.audioSession) {
+    try {
+      navigator.audioSession.type = 'playback';
+    } catch {}
+    return;
+  }
+  // Older iPhones: a looping silent <audio> element switches the page to "media playback".
+  const iOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!iOS) return;
+  if (!silentEl) {
+    silentEl = document.createElement('audio');
+    silentEl.src = URL.createObjectURL(silentWav());
+    silentEl.loop = true;
+    silentEl.setAttribute('playsinline', '');
+    silentEl.setAttribute('x-webkit-airplay', 'deny');
+  }
+  silentEl.play().catch(() => {});
+}
+
 export class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -48,6 +91,7 @@ export class AudioEngine {
 
   /** Must be called from a click/tap (browser autoplay rules). */
   async start(s) {
+    playEvenOnSilent();
     if (this.ctx) {
       await this._tryResume();
       return;
